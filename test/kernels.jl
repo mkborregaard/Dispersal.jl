@@ -192,3 +192,43 @@ end
     end
 end
 
+@testset "one kernel parameter per population" begin
+    # A vector of parameters gives a kernel of vectors, one entry per population,
+    # each matching the kernel built from that population's parameter alone
+    formulations = (
+        (ExponentialKernel, (0.5, 2.0)),
+        (GeometricKernel, (0.5, 2.0)),
+        (GaussianKernel, (0.5, 2.0)),
+        (α -> WeibullKernel(α, 2.0), (1.0, 3.0)),
+        (β -> WeibullKernel(1.0, β), (2.0, 3.0)),
+    )
+    for (F, (a, b)) in formulations
+        hood = DispersalKernel(; stencil=Window{2}(), formulation=F(SA[a, b]))
+        hood_a = DispersalKernel(; stencil=Window{2}(), formulation=F(a))
+        hood_b = DispersalKernel(; stencil=Window{2}(), formulation=F(b))
+        k = DynamicGrids.kernel(hood)
+        @test eltype(k) <: SVector{2}
+        @test sum(k) ≈ SA[1.0, 1.0]
+        @test map(first, k) ≈ DynamicGrids.kernel(hood_a)
+        @test map(last, k) ≈ DynamicGrids.kernel(hood_b)
+    end
+
+    # Dispersing two populations together matches dispersing each one separately
+    init_a = zeros(7, 7); init_a[4, 4] = 100.0
+    init_b = zeros(7, 7); init_b[3, 5] = 50.0
+    init = map(SVector, init_a, init_b)
+    for R in (InwardsDispersal, OutwardsDispersal)
+        rule = R(; stencil=DispersalKernel(; stencil=Window{1}(), formulation=ExponentialKernel(SA[0.5, 2.0])))
+        rule_a = R(; stencil=DispersalKernel(; stencil=Window{1}(), formulation=ExponentialKernel(0.5)))
+        rule_b = R(; stencil=DispersalKernel(; stencil=Window{1}(), formulation=ExponentialKernel(2.0)))
+        output = ArrayOutput(init; tspan=1:3)
+        output_a = ArrayOutput(init_a; tspan=1:3)
+        output_b = ArrayOutput(init_b; tspan=1:3)
+        sim!(output, Ruleset(rule))
+        sim!(output_a, Ruleset(rule_a))
+        sim!(output_b, Ruleset(rule_b))
+        @test map(first, output[3]) ≈ output_a[3]
+        @test map(last, output[3]) ≈ output_b[3]
+    end
+end
+
